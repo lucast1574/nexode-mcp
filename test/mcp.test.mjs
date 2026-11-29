@@ -449,6 +449,7 @@ test('expanded operations use real SDK routes, encode identifiers and reject inv
       ['nexode_compute_change_package', { id, package: 'ultra' }, 'PUT', `/compute/${id}/package`, { package: 'ultra' }],
       ['nexode_compute_update_build', { id, build_type: 'dockerfile', root_directory: 'backend' }, 'PUT', `/compute/${id}/build`, { build_type: 'dockerfile', root_directory: 'backend' }],
       ['nexode_compute_update_image', { id, docker_image: 'nginx', docker_tag: 'stable' }, 'PUT', `/compute/${id}/image`, { docker_image: 'nginx', docker_tag: 'stable' }],
+      ['nexode_compute_reconcile_metadata', { id, name: 'Site', custom_domain: 'example.com', repository_url: 'https://github.com/owner/site' }, 'PUT', `/compute/${id}/metadata`, { name: 'Site', custom_domain: 'example.com', repository_url: 'https://github.com/owner/site' }],
       ['nexode_compute_add_volume', { id, mount_path: '/data' }, 'POST', `/compute/${id}/volumes`, { mount_path: '/data' }],
       ['nexode_compute_remove_volume', { id, mount_path: '/data' }, 'DELETE', `/compute/${id}/volumes`, { mount_path: '/data' }],
       ['nexode_compute_storage', { id }, 'GET', `/compute/${id}/storage`],

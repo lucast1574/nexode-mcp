@@ -133,6 +133,10 @@ server.registerTool('nexode_compute_link_storage', {
 }, async ({ id, rotate }) => output(`/compute/${id}/link-storage`, 'POST', { rotate }));
 server.registerTool('nexode_compute_add_domain', { description: 'Attach a domain to a compute instance.', inputSchema: { id, host: nonempty, port: z.number().int().positive().optional(), https: z.boolean().optional() } }, async ({ id, host, port, https }) => output(`/compute/${id}/domains`, 'POST', { host, port, https }));
 server.registerTool('nexode_compute_domains', { description: 'Inspect the current routing hostnames and HTTPS settings of an owned compute. Use to verify or reconcile a subdomain rename; still test public DNS and HTTPS separately.', inputSchema: { id } }, async ({ id }) => output(`/compute/${id}/domains`));
+server.registerTool('nexode_compute_reconcile_metadata', {
+  description: 'Synchronize the display name, verified existing HTTPS primary domain and canonical GitHub repository URL of an owned compute. This operation only updates Nexode metadata and preserves existing routes and the active deployment. Requires compute:write.',
+  inputSchema: { id, name: z.string().trim().min(1).max(120), custom_domain: z.string().trim().min(1).max(253), repository_url: z.url().max(300) },
+}, async ({ id, ...metadata }) => output(`/compute/${id}/metadata`, 'PUT', metadata));
 
 server.registerTool('nexode_database_list', { description: 'List database instances.' }, async () => output('/databases'));
 server.registerTool('nexode_database_create', { description: 'Create a database in the API key workspace. Choose an engine version from nexode_database_engines and a package (default basic) for credit plans or active sponsorship; existing legacy bundles use their entitlements.', inputSchema: { name: z.string().min(3), type: z.enum(['postgres', 'mongodb', 'redis', 'mysql']), version: nonempty.optional(), package: z.enum(['basic', 'standard']).optional() } }, async (input) => output('/databases', 'POST', input));
