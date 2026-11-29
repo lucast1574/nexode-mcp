@@ -325,6 +325,40 @@ test('external domain tools resume TXT verification without purchase or DNS muta
   });
 });
 
+test('external DNS instructions give exact hostname records and connection checks require ownership and routing', async () => {
+  const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const compute_id = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+  const verification = { type: 'TXT', name: '_nexode-verify.example.com', value: 'nexode-verification=demo' };
+  const requests = [];
+  let status = 'pending_verification';
+  await withMcp((req, res) => {
+    requests.push(req.url);
+    if (req.url === `/domains/${id}`) {
+      res.end(JSON.stringify({ domain: 'example.com', source: 'external', status, verification }));
+    } else {
+      res.end(JSON.stringify({ data: [{ host: 'other.example.com', https: true }, { host: 'www.example.com', https: false }] }));
+    }
+  }, async client => {
+    const tool = 'nexode_domain_external_dns_instructions';
+    const plan = data(await client.callTool({ name: tool, arguments: { domain_id: id, host: 'example.com', apex_type: 'CNAME_FLATTENED' } }));
+    assert.deepEqual(plan.verification, verification);
+    assert.deepEqual(plan.routing, {
+      type: 'CNAME', name: '@', hostname: 'example.com', value: 'nodes.nexode.app', proxy: 'dns_only', flattening: true,
+    });
+    const args = { domain_id: id, host: 'www.example.com' };
+    assert.deepEqual(data(await client.callTool({ name: tool, arguments: args })).routing, {
+      type: 'CNAME', name: 'www', hostname: 'www.example.com', value: 'nodes.nexode.app', proxy: 'dns_only',
+    });
+    assert.equal((await client.callTool({ name: tool, arguments: { ...args, host: 'notexample.com' } })).isError, true);
+    const check = () => client.callTool({ name: 'nexode_domain_check_connection', arguments: { ...args, compute_id } });
+    assert.equal(data(await check()).routing, 'not_checked');
+    assert.ok(requests.every(path => path === `/domains/${id}`));
+    status = 'active';
+    assert.equal(data(await check()).routing, 'https_route_missing');
+    assert.equal(requests.at(-1), `/compute/${compute_id}/domains`);
+  });
+});
+
 test('local GitHub tool accepts no credentials and refuses configurable API hosts', async () => {
   let requests = 0;
   await withMcp((_req, res) => { requests++; res.end('{}'); }, async client => {

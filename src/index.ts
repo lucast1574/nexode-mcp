@@ -12,6 +12,7 @@ import { deploymentInstructions, deploymentRequirements } from './deployment.js'
 import { connectLocalGithub } from './github.js';
 import { projectSubdomain } from './naming.js';
 import { registerPlatformTools } from './platform-tools.js';
+import { registerDomainTools } from './domain-tools.js';
 
 // Fail at startup so clients can show a useful configuration error.
 try { apiConfig(); } catch (error) { console.error((error as Error).message); process.exit(1); }
@@ -50,6 +51,7 @@ registerPlatformTools(server);
 registerOperationsTools(server);
 registerStorageTools(server);
 registerShieldTools(server);
+registerDomainTools(server);
 
 server.registerTool('nexode_compute_list', { description: 'List web, worker and private compute instances.' }, async () => output('/compute'));
 server.registerTool('nexode_compute_get', { description: 'Get a compute instance and its operational status.', inputSchema: { id } }, async ({ id }) => output(`/compute/${id}`));
