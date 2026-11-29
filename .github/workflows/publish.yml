@@ -1,0 +1,35 @@
+name: Publish Nexode MCP
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build, test and publish the stable MCP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          npm ci
+          npm test
+          npm exec --yes --package=esbuild@0.28.1 -- esbuild dist/index.js \
+            --bundle --platform=node --format=esm --target=node22 \
+            --define:NEXODE_BUNDLE_VERSION="\"$version\"" \
+            '--banner:js=import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' \
+            --outfile=nexode-mcp-bundle.mjs
+          gh release create "$GITHUB_REF_NAME" nexode-mcp-bundle.mjs \
+            --verify-tag --generate-notes --title "Nexode MCP $version"

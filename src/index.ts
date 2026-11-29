@@ -16,7 +16,11 @@ import { registerPlatformTools } from './platform-tools.js';
 // Fail at startup so clients can show a useful configuration error.
 try { apiConfig(); } catch (error) { console.error((error as Error).message); process.exit(1); }
 
-const server = new McpServer({ name: 'nexode', version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version }, { instructions: `${deploymentInstructions}\n\n${clientInstructions()}` });
+declare const NEXODE_BUNDLE_VERSION: string | undefined;
+const version = typeof NEXODE_BUNDLE_VERSION === 'string'
+  ? NEXODE_BUNDLE_VERSION
+  : JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const server = new McpServer({ name: 'nexode', version }, { instructions: `${deploymentInstructions}\n\n${clientInstructions()}` });
 server.server.oninitialized = () => setInitializedClient(server.server.getClientVersion()?.name);
 server.registerTool('nexode_client_context', { description: 'Identify the current coding harness without exposing credentials. Client identity never grants additional API access.' }, async () => ({ content: [{ type: 'text' as const, text: JSON.stringify(clientContext()) }] }));
 const id = z.string().regex(/^[a-f\d]{24}$/i, 'Expected a Nexode resource ID');
