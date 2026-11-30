@@ -5,7 +5,8 @@
   "type": "module",
   "description": "MCP tools for deploying apps on Nexode",
   "bin": {
-    "nexode-mcp": "dist/index.js"
+    "nexode-mcp": "dist/index.js",
+    "nexode-mcp-orbit": "dist/orbit.js"
   },
   "files": [
     "dist",
