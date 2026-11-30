@@ -6,7 +6,7 @@ export function orbitProjectServer(grant: string, request: typeof fetch = fetch)
   const server = new McpServer(
     { name: 'nexode-orbit', version: '1.0.0' },
     {
-      instructions: 'Use nexode_project_components to see the repository, published branch and workspace services bound to this Orbit chat. If the person asks for a preview, start one batch for the affected services and check its status. A preview does not publish to production. Never disclose authentication material.',
+      instructions: 'Use nexode_project_components for authorized Compute inventory. Every item in components is a Nexode Compute service, including FRONTEND, BACKEND, WORKER and PRIVATE roles. Report the returned names when asked for the service list. Project chats also provide repository and branch details. If the person asks for a preview, start one batch for the affected services and check its status. A preview does not publish to production. Never disclose authentication material.',
     },
   );
 
@@ -36,7 +36,7 @@ export function orbitProjectServer(grant: string, request: typeof fetch = fetch)
   }
 
   server.registerTool('nexode_project_components', {
-    description: 'List eligible Nexode Compute components for the authorized GitHub repository and branch of this Orbit chat.',
+    description: 'List Nexode Compute services visible to this Orbit chat. In a workspace chat this lists the authorized workspace inventory. In a project chat it lists services eligible for the linked repository and branch. Each type identifies the service role, not a separate product.',
     annotations: { readOnlyHint: true },
   }, () => call('/context', 'GET'));
 
