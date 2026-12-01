@@ -41,7 +41,8 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
     assert.deepEqual(tools.map(tool => tool.name).sort(), [
       'nexode_project_component_start',
       'nexode_project_components',
-      'nexode_project_source_propose_edit',
+      'nexode_project_source_files',
+      'nexode_project_source_publish',
       'nexode_project_source_read',
       'nexode_workspace_database_browse',
       'nexode_workspace_database_propose_edit',
@@ -74,16 +75,51 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
   });
 });
 
-test('Orbit reads an authorized source file and stages a replacement for in-app publication', async () => {
+test('Orbit finds authorized source files with an optional literal path filter', async () => {
+  const name = 'nexode_project_source_files';
+  const files = {
+    files: ['src/ui/Menu.js', 'src/ui/Menu.css'],
+    truncated: true,
+  };
+  const calls = [];
+
+  await withOrbitClient(async (target, init) => {
+    assert.equal(init.method, 'GET');
+    assert.equal(init.body, undefined);
+    assert.equal(init.headers.Authorization, `Bearer ${testGrant}`);
+    calls.push(target);
+    return Response.json(files);
+  }, async client => {
+    const invalid = await client.callTool({ name, arguments: { query: 'a'.repeat(121) } });
+    assert.equal(invalid.isError, true);
+    assert.deepEqual(calls, []);
+
+    for (const args of [{}, { query: '  src/UI  ' }]) {
+      const result = await client.callTool({ name, arguments: args });
+      assert.deepEqual(JSON.parse(result.content[0].text), files);
+    }
+
+    assert.deepEqual(calls, [
+      'https://backend.nexode.app/api-v1/orbit/v1/agent-project/source/files',
+      'https://backend.nexode.app/api-v1/orbit/v1/agent-project/source/files?query=src%2FUI',
+    ]);
+  });
+});
+
+test('Orbit reads an authorized source file and publishes a requested replacement', async () => {
   const path = 'src/ui/Menu.js';
   const content = "button.textContent = 'Entrar a la sala';\n";
-  const edit = { path, oldText: 'Entrar a la sala', newText: 'Jugar en cooperativo', message: 'Update the lobby button' };
-  const proposal = { ...edit, proposalId: '0123456789abcdef01234567', repository: 'owner/repo', branch: 'main' };
+  const edit = { oldText: 'Entrar a la sala', newText: 'Jugar en cooperativo' };
+  const publication = (filePath = path, replacement = edit) => ({
+    message: 'Update the lobby button',
+    files: [{ path: filePath, edits: [replacement] }],
+  });
+  const receipt = { commit: 'a'.repeat(40), repository: 'owner/repo', branch: 'main', files: [path] };
   const calls = [];
   await withOrbitClient(async (target, init) => {
     const url = new URL(target);
     calls.push({ url, method: init.method, headers: init.headers, body: init.body });
-    if (url.pathname.endsWith('/source/proposals')) return Response.json(proposal);
+    if (url.pathname.endsWith('/source/publish')) return Response.json(receipt);
     if (url.searchParams.get('path') === path) return Response.json({ path, content });
     return Response.json({ i18nKey: 'forbidden', message: 'Unexpected internal connection details' }, { status: 403 });
   }, async client => {
@@ -91,15 +127,15 @@ test('Orbit reads an authorized source file and stages a replacement for in-app 
 
     for (const unsafePath of ['../Menu.js', '/src/Menu.js', 'src//Menu.js', 'src\\Menu.js', 'src/./Menu.js', '.env', 'src/Menu.js?ref=main']) {
       assert.equal((await invoke('nexode_project_source_read', { path: unsafePath })).isError, true);
-      assert.equal((await invoke('nexode_project_source_propose_edit', { ...edit, path: unsafePath })).isError, true);
+      assert.equal((await invoke('nexode_project_source_publish', publication(unsafePath))).isError, true);
     }
-    for (const invalidEdit of [
-      { ...edit, oldText: '' },
-      { ...edit, newText: '🎮'.repeat(2049) },
-      { ...edit, newText: 'game\0menu' },
-      { ...edit, message: 'Change\nLobby' },
+    for (const invalidPublication of [
+      publication(path, { ...edit, oldText: '' }),
+      publication(path, { ...edit, newText: '🎮'.repeat(2049) }),
+      publication(path, { ...edit, newText: 'game\0menu' }),
+      { ...publication(), message: 'Change\nLobby' },
     ]) {
-      assert.equal((await invoke('nexode_project_source_propose_edit', invalidEdit)).isError, true);
+      assert.equal((await invoke('nexode_project_source_publish', invalidPublication)).isError, true);
     }
     assert.deepEqual(calls, []);
 
@@ -109,16 +145,16 @@ test('Orbit reads an authorized source file and stages a replacement for in-app 
     assert.equal(forbidden.isError, true);
     assert.equal(forbidden.content[0].text, 'Nexode returned HTTP 403. forbidden.');
 
-    const result = await invoke('nexode_project_source_propose_edit', edit);
-    assert.deepEqual(JSON.parse(result.content[0].text), proposal);
-    assert.equal((await invoke('nexode_project_source_publish', { id: proposal.proposalId })).isError, true);
+    const result = await invoke('nexode_project_source_publish', publication());
+    assert.deepEqual(JSON.parse(result.content[0].text), receipt);
+    assert.equal((await invoke('nexode_project_source_propose_edit', { ...edit, path, message: publication().message })).isError, true);
 
     assert.deepEqual(calls.map(({ url, method, body }) => [
       url.pathname, Object.fromEntries(url.searchParams), method, body && JSON.parse(body),
     ]), [
       ['/api-v1/orbit/v1/agent-project/source', { path }, 'GET', undefined],
       ['/api-v1/orbit/v1/agent-project/source', { path: 'src/unavailable.js' }, 'GET', undefined],
-      ['/api-v1/orbit/v1/agent-project/source/proposals', {}, 'POST', edit],
+      ['/api-v1/orbit/v1/agent-project/source/publish', {}, 'POST', publication()],
     ]);
     assert.equal(calls.at(-1).headers['Content-Type'], 'application/json');
     assert.ok(calls.every(({ url, headers }) =>
@@ -126,8 +162,8 @@ test('Orbit reads an authorized source file and stages a replacement for in-app 
   });
 });
 
-test('Orbit stages replacements across files as one proposal and validates batch bounds', async () => {
-  const name = 'nexode_project_source_propose_edit';
+test('Orbit publishes replacements across files in one commit and validates batch bounds', async () => {
+  const name = 'nexode_project_source_publish';
   const batch = {
     message: 'Polish the lobby',
     files: [
@@ -143,22 +179,23 @@ test('Orbit stages replacements across files as one proposal and validates batch
   const file = (index, replacements = [edits[0]]) => ({ path: `src/file${index}.js`, edits: replacements });
   const limitBatch = { ...batch, files: [file(0, [exactLimit]), file(1, [exactLimit])] };
   const calls = [];
+  const receipt = { commit: 'b'.repeat(40), repository: 'owner/repo', branch: 'main' };
 
   await withOrbitClient(async (target, init) => {
-    assert.equal(target, 'https://backend.nexode.app/api-v1/orbit/v1/agent-project/source/proposals');
+    assert.equal(target, 'https://backend.nexode.app/api-v1/orbit/v1/agent-project/source/publish');
     assert.equal(init.method, 'POST');
     const input = JSON.parse(init.body);
     calls.push(input);
-    return Response.json({ ...input, proposalId: '0123456789abcdef01234567' });
+    return Response.json({ ...receipt, files: input.files.map(file => file.path) });
   }, async client => {
     const { tools } = await client.listTools();
-    const schema = tools.find(tool => tool.name === name).inputSchema;
+    const { inputSchema: schema, annotations } = tools.find(tool => tool.name === name);
+    assert.deepEqual(annotations, { readOnlyHint: false, destructiveHint: true });
     assert.equal(schema.type, 'object');
-    assert.deepEqual(schema.required, ['message']);
+    assert.deepEqual(schema.required, ['message', 'files']);
+    assert.equal(schema.additionalProperties, false);
     assert.equal(schema.properties.files.maxItems, 8);
     assert.equal(schema.properties.files.items.properties.edits.maxItems, 8);
-    assert.equal(schema.oneOf, undefined);
-    assert.equal(schema.anyOf, undefined);
 
     const invoke = args => client.callTool({ name, arguments: args });
     for (const invalid of [
@@ -178,7 +215,7 @@ test('Orbit stages replacements across files as one proposal and validates batch
     }
     assert.deepEqual(calls, []);
     const result = await invoke(batch);
-    assert.deepEqual(JSON.parse(result.content[0].text), { ...batch, proposalId: '0123456789abcdef01234567' });
+    assert.deepEqual(JSON.parse(result.content[0].text), { ...receipt, files: batch.files.map(file => file.path) });
     assert.equal((await invoke(limitBatch)).isError, undefined);
     assert.deepEqual(calls, [batch, limitBatch]);
   });
