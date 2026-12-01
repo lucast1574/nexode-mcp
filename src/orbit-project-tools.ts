@@ -94,7 +94,7 @@ export function orbitProjectServer(grant: string, request: typeof fetch = fetch)
   }, () => call('/databases', 'GET'));
 
   server.registerTool('nexode_workspace_database_browse', {
-    description: 'Browse an authorized managed database from a workspace chat. Use its ID from nexode_workspace_databases. Omit collection to discover tables, collections, or the keyspace. Send a collection name to read up to 25 records per page. Use hasMore and offset to request the next page.',
+    description: 'Browse an authorized managed database from a workspace chat. Use its ID from nexode_workspace_databases. Omit collection to discover tables, collections, or the keyspace. Send a collection name to read up to 25 records per page. When hasMore is true, use nextOffset if available or advance offset by the number of returned rows.',
     inputSchema: {
       id: resourceId,
       collection: databaseName.optional(),
