@@ -1,16 +1,19 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
 
 const projectEndpoint = 'https://backend.nexode.app/api-v1/orbit/v1/agent-project';
+
+type ProjectPath = '/context' | '/previews' | `/components/${string}/start`;
 
 export function orbitProjectServer(grant: string, request: typeof fetch = fetch) {
   const server = new McpServer(
     { name: 'nexode-orbit', version: '1.0.0' },
     {
-      instructions: 'Use nexode_project_components for authorized Compute inventory. Every item in components is a Nexode Compute service, including FRONTEND, BACKEND, WORKER and PRIVATE roles. Report the returned names when asked for the service list. Project chats also provide repository and branch details. If the person asks for a preview, start one batch for the affected services and check its status. A preview does not publish to production. Never disclose authentication material.',
+      instructions: 'Use nexode_project_components for authorized Compute inventory, including stopped services. Report the names and statuses returned by the inventory. In a project chat, use nexode_project_component_start only when the person explicitly asks to start an existing production service. Confirm its current status in the inventory. For a preview request, start one isolated preview batch and check its status. Keep authentication material private.',
     },
   );
 
-  async function call(path: '/context' | '/previews', method: 'GET' | 'POST') {
+  async function call(path: ProjectPath, method: 'GET' | 'POST') {
     const result = (text: string, isError = false) => ({
       content: [{ type: 'text' as const, text }],
       ...(isError ? { isError: true } : {}),
@@ -31,14 +34,23 @@ export function orbitProjectServer(grant: string, request: typeof fetch = fetch)
       }
       return result(JSON.stringify(body));
     } catch {
-      return result('Could not confirm the result. Check the existing preview status before retrying.', true);
+      const check = path === '/previews'
+        ? 'the existing preview status'
+        : 'the service status with nexode_project_components';
+      return result(`Could not confirm the result. Check ${check} before retrying.`, true);
     }
   }
 
   server.registerTool('nexode_project_components', {
-    description: 'List Nexode Compute services visible to this Orbit chat. In a workspace chat this lists the authorized workspace inventory. In a project chat it lists services eligible for the linked repository and branch. Each type identifies the service role, not a separate product.',
+    description: 'List the authorized Nexode Compute services and their current statuses, including stopped services. In a project chat, the inventory is limited to the linked repository and branch. Each type identifies the Compute service role.',
     annotations: { readOnlyHint: true },
   }, () => call('/context', 'GET'));
+
+  server.registerTool('nexode_project_component_start', {
+    description: 'Start an existing stopped production Compute service in this Orbit project when the person explicitly requests it. Use the exact service ID from nexode_project_components. Returns the status Nexode reports for that service.',
+    inputSchema: { id: z.string().regex(/^[a-f0-9]{24}$/, 'Expected a Nexode Compute service ID') },
+    annotations: { destructiveHint: false },
+  }, ({ id }) => call(`/components/${id}/start`, 'POST'));
 
   server.registerTool('nexode_project_preview_start', {
     description: 'Start isolated temporary previews for the affected project components on the authorized published branch. Use when the user asks for a preview. Returns one result per affected service; a compiling service does not yet have a ready URL.',
