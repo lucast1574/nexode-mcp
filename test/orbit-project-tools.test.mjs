@@ -20,7 +20,7 @@ async function withOrbitClient(request, verify) {
   }
 }
 
-test('Orbit registers only scoped Compute and database tools and forwards a temporary grant', async () => {
+test('Orbit registers only scoped tools and forwards a temporary grant', async () => {
   const stoppedServiceId = '0123456789abcdef01234567';
   const stoppedService = { id: stoppedServiceId, name: 'Arena', status: 'stopped' };
   const calls = [];
@@ -41,6 +41,8 @@ test('Orbit registers only scoped Compute and database tools and forwards a temp
     assert.deepEqual(tools.map(tool => tool.name).sort(), [
       'nexode_project_component_start',
       'nexode_project_components',
+      'nexode_project_source_propose_edit',
+      'nexode_project_source_read',
       'nexode_workspace_database_browse',
       'nexode_workspace_database_propose_edit',
       'nexode_workspace_databases',
@@ -69,6 +71,58 @@ test('Orbit registers only scoped Compute and database tools and forwards a temp
       call.authorization === `Bearer ${testGrant}`
       && call.redirect === 'error'
       && call.body === undefined));
+  });
+});
+
+test('Orbit reads an authorized source file and stages a replacement for in-app publication', async () => {
+  const path = 'src/ui/Menu.js';
+  const content = "button.textContent = 'Entrar a la sala';\n";
+  const edit = { path, oldText: 'Entrar a la sala', newText: 'Jugar en cooperativo', message: 'Update the lobby button' };
+  const proposal = { ...edit, proposalId: '0123456789abcdef01234567', repository: 'owner/repo', branch: 'main' };
+  const calls = [];
+  await withOrbitClient(async (target, init) => {
+    const url = new URL(target);
+    calls.push({ url, method: init.method, headers: init.headers, body: init.body });
+    if (url.pathname.endsWith('/source/proposals')) return Response.json(proposal);
+    if (url.searchParams.get('path') === path) return Response.json({ path, content });
+    return Response.json({ i18nKey: 'forbidden', message: 'Unexpected internal connection details' }, { status: 403 });
+  }, async client => {
+    const invoke = (name, args) => client.callTool({ name, arguments: args });
+
+    for (const unsafePath of ['../Menu.js', '/src/Menu.js', 'src//Menu.js', 'src\\Menu.js', 'src/./Menu.js', '.env', 'src/Menu.js?ref=main']) {
+      assert.equal((await invoke('nexode_project_source_read', { path: unsafePath })).isError, true);
+      assert.equal((await invoke('nexode_project_source_propose_edit', { ...edit, path: unsafePath })).isError, true);
+    }
+    for (const invalidEdit of [
+      { ...edit, oldText: '' },
+      { ...edit, newText: '🎮'.repeat(2049) },
+      { ...edit, newText: 'game\0menu' },
+      { ...edit, message: 'Change\nLobby' },
+    ]) {
+      assert.equal((await invoke('nexode_project_source_propose_edit', invalidEdit)).isError, true);
+    }
+    assert.deepEqual(calls, []);
+
+    const read = await invoke('nexode_project_source_read', { path });
+    assert.deepEqual(JSON.parse(read.content[0].text), { path, content });
+    const forbidden = await invoke('nexode_project_source_read', { path: 'src/unavailable.js' });
+    assert.equal(forbidden.isError, true);
+    assert.equal(forbidden.content[0].text, 'Nexode returned HTTP 403. forbidden.');
+
+    const result = await invoke('nexode_project_source_propose_edit', edit);
+    assert.deepEqual(JSON.parse(result.content[0].text), proposal);
+    assert.equal((await invoke('nexode_project_source_publish', { id: proposal.proposalId })).isError, true);
+
+    assert.deepEqual(calls.map(({ url, method, body }) => [
+      url.pathname, Object.fromEntries(url.searchParams), method, body && JSON.parse(body),
+    ]), [
+      ['/api-v1/orbit/v1/agent-project/source', { path }, 'GET', undefined],
+      ['/api-v1/orbit/v1/agent-project/source', { path: 'src/unavailable.js' }, 'GET', undefined],
+      ['/api-v1/orbit/v1/agent-project/source/proposals', {}, 'POST', edit],
+    ]);
+    assert.equal(calls.at(-1).headers['Content-Type'], 'application/json');
+    assert.ok(calls.every(({ url, headers }) =>
+      url.origin === 'https://backend.nexode.app' && headers.Authorization === `Bearer ${testGrant}`));
   });
 });
 
