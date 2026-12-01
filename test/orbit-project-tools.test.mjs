@@ -39,6 +39,7 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
   }, async client => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(tool => tool.name).sort(), [
+      'nexode_project_component_deploy',
       'nexode_project_component_start',
       'nexode_project_components',
       'nexode_project_source_files',
@@ -162,7 +163,7 @@ test('Orbit reads an authorized source file and publishes a requested replacemen
   });
 });
 
-test('Orbit publishes replacements across files in one commit and validates batch bounds', async () => {
+test('Orbit publishes new files and replacements in one commit and validates batch bounds', async () => {
   const name = 'nexode_project_source_publish';
   const batch = {
     message: 'Polish the lobby',
@@ -171,13 +172,13 @@ test('Orbit publishes replacements across files in one commit and validates batc
         { oldText: 'Entrar a la sala', newText: 'Jugar en cooperativo' },
         { oldText: 'Elige modo', newText: 'Elige un modo' },
       ] },
-      { path: 'src/ui/Menu.css', edits: [{ oldText: 'margin: 5px', newText: 'margin: 6px' }] },
+      { path: 'src/ui/Menu.css', content: '.menu { margin: 6px; }\n' },
     ],
   };
   const exactLimit = { oldText: '🎮'.repeat(2048), newText: '🏠'.repeat(2048) };
   const edits = Array.from({ length: 9 }, (_, index) => ({ oldText: `old ${index}`, newText: `new ${index}` }));
   const file = (index, replacements = [edits[0]]) => ({ path: `src/file${index}.js`, edits: replacements });
-  const limitBatch = { ...batch, files: [file(0, [exactLimit]), file(1, [exactLimit])] };
+  const limitBatch = { ...batch, files: [file(0, [exactLimit]), { path: 'index.html', content: '🎮'.repeat(4096) }] };
   const calls = [];
   const receipt = { commit: 'b'.repeat(40), repository: 'owner/repo', branch: 'main' };
 
@@ -195,7 +196,9 @@ test('Orbit publishes replacements across files in one commit and validates batc
     assert.deepEqual(schema.required, ['message', 'files']);
     assert.equal(schema.additionalProperties, false);
     assert.equal(schema.properties.files.maxItems, 8);
-    assert.equal(schema.properties.files.items.properties.edits.maxItems, 8);
+    const fileSchemas = schema.properties.files.items.anyOf;
+    assert.equal(fileSchemas.find(file => file.properties.edits).properties.edits.maxItems, 8);
+    assert.deepEqual(fileSchemas.find(file => file.properties.content).required, ['path', 'content']);
 
     const invoke = args => client.callTool({ name, arguments: args });
     for (const invalid of [
@@ -207,8 +210,11 @@ test('Orbit publishes replacements across files in one commit and validates batc
       { ...batch, files: Array.from({ length: 9 }, (_, index) => file(index)) },
       { ...batch, files: [file(0, edits)] },
       { ...batch, files: [0, 1, 2, 3].map(index => file(index, edits.slice(0, index === 3 ? 1 : 8))) },
-      { ...batch, files: [file(0), file(0)] },
+      { ...batch, files: [file(0), { path: file(0).path, content: 'duplicate' }] },
       { ...batch, files: [{ ...file(0), path: '../Menu.js' }] },
+      { ...batch, files: [{ path: '../index.html', content: 'unsafe path' }] },
+      { ...batch, files: [{ ...file(0), content: 'ambiguous edit' }] },
+      { ...batch, files: [{ path: 'index.html', content: 'bad\0text' }] },
       { ...limitBatch, files: [...limitBatch.files, file(2, [{ oldText: 'x', newText: '' }])] },
     ]) {
       assert.equal((await invoke(invalid)).isError, true);
@@ -218,6 +224,46 @@ test('Orbit publishes replacements across files in one commit and validates batc
     assert.deepEqual(JSON.parse(result.content[0].text), { ...receipt, files: batch.files.map(file => file.path) });
     assert.equal((await invoke(limitBatch)).isError, undefined);
     assert.deepEqual(calls, [batch, limitBatch]);
+  });
+});
+
+test('Orbit deploys the commit returned when publishing the initial static site', async () => {
+  const files = [
+    { path: 'index.html', content: '<h1>Nexode Arena</h1>' },
+    { path: 'Dockerfile', content: 'FROM nginx:alpine\nCOPY index.html /usr/share/nginx/html/index.html\n' },
+  ];
+  const commit = 'b'.repeat(40);
+  const project = { repository: 'owner/repo', branch: 'main', commit };
+  const deployment = {
+    ...project,
+    component: { id: '0123456789abcdef01234567', status: 'deploying', url: 'https://arena.nexode.app' },
+    created: true,
+  };
+  const calls = [];
+  await withOrbitClient(async (target, init) => {
+    assert.equal(init.method, 'POST');
+    assert.equal(init.headers.Authorization, `Bearer ${testGrant}`);
+    assert.equal(init.headers['Content-Type'], 'application/json');
+    const path = new URL(target).pathname;
+    calls.push([path, JSON.parse(init.body)]);
+    return Response.json(path.endsWith('/source/publish')
+      ? { ...project, files: files.map(file => file.path) }
+      : deployment);
+  }, async client => {
+    const publish = { message: 'Create the Arena home page', files };
+    const publication = await client.callTool({ name: 'nexode_project_source_publish', arguments: publish });
+    const published = JSON.parse(publication.content[0].text);
+    assert.deepEqual(published, { ...project, files: ['index.html', 'Dockerfile'] });
+
+    const deploy = args => client.callTool({ name: 'nexode_project_component_deploy', arguments: args });
+    assert.equal((await deploy({ commit: 'main' })).isError, true);
+    assert.equal((await deploy({ commit, branch: 'unrelated' })).isError, true);
+    const result = await deploy({ commit: published.commit });
+    assert.deepEqual(JSON.parse(result.content[0].text), deployment);
+    assert.deepEqual(calls, [
+      ['/api-v1/orbit/v1/agent-project/source/publish', publish],
+      ['/api-v1/orbit/v1/agent-project/components/deploy', { commit }],
+    ]);
   });
 });
 
