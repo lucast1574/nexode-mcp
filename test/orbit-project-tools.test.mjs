@@ -126,6 +126,64 @@ test('Orbit reads an authorized source file and stages a replacement for in-app 
   });
 });
 
+test('Orbit stages replacements across files as one proposal and validates batch bounds', async () => {
+  const name = 'nexode_project_source_propose_edit';
+  const batch = {
+    message: 'Polish the lobby',
+    files: [
+      { path: 'src/ui/Menu.js', edits: [
+        { oldText: 'Entrar a la sala', newText: 'Jugar en cooperativo' },
+        { oldText: 'Elige modo', newText: 'Elige un modo' },
+      ] },
+      { path: 'src/ui/Menu.css', edits: [{ oldText: 'margin: 5px', newText: 'margin: 6px' }] },
+    ],
+  };
+  const exactLimit = { oldText: '🎮'.repeat(2048), newText: '🏠'.repeat(2048) };
+  const edits = Array.from({ length: 9 }, (_, index) => ({ oldText: `old ${index}`, newText: `new ${index}` }));
+  const file = (index, replacements = [edits[0]]) => ({ path: `src/file${index}.js`, edits: replacements });
+  const limitBatch = { ...batch, files: [file(0, [exactLimit]), file(1, [exactLimit])] };
+  const calls = [];
+
+  await withOrbitClient(async (target, init) => {
+    assert.equal(target, 'https://backend.nexode.app/api-v1/orbit/v1/agent-project/source/proposals');
+    assert.equal(init.method, 'POST');
+    const input = JSON.parse(init.body);
+    calls.push(input);
+    return Response.json({ ...input, proposalId: '0123456789abcdef01234567' });
+  }, async client => {
+    const { tools } = await client.listTools();
+    const schema = tools.find(tool => tool.name === name).inputSchema;
+    assert.equal(schema.type, 'object');
+    assert.deepEqual(schema.required, ['message']);
+    assert.equal(schema.properties.files.maxItems, 8);
+    assert.equal(schema.properties.files.items.properties.edits.maxItems, 8);
+    assert.equal(schema.oneOf, undefined);
+    assert.equal(schema.anyOf, undefined);
+
+    const invoke = args => client.callTool({ name, arguments: args });
+    for (const invalid of [
+      { message: batch.message },
+      { message: batch.message, path: 'src/ui/Menu.js', oldText: 'Entrar a la sala' },
+      { ...batch, path: 'src/ui/Menu.js', oldText: 'Entrar a la sala', newText: 'Jugar en cooperativo' },
+      { ...batch, files: [] },
+      { ...batch, files: [file(0, [])] },
+      { ...batch, files: Array.from({ length: 9 }, (_, index) => file(index)) },
+      { ...batch, files: [file(0, edits)] },
+      { ...batch, files: [0, 1, 2, 3].map(index => file(index, edits.slice(0, index === 3 ? 1 : 8))) },
+      { ...batch, files: [file(0), file(0)] },
+      { ...batch, files: [{ ...file(0), path: '../Menu.js' }] },
+      { ...limitBatch, files: [...limitBatch.files, file(2, [{ oldText: 'x', newText: '' }])] },
+    ]) {
+      assert.equal((await invoke(invalid)).isError, true);
+    }
+    assert.deepEqual(calls, []);
+    const result = await invoke(batch);
+    assert.deepEqual(JSON.parse(result.content[0].text), { ...batch, proposalId: '0123456789abcdef01234567' });
+    assert.equal((await invoke(limitBatch)).isError, undefined);
+    assert.deepEqual(calls, [batch, limitBatch]);
+  });
+});
+
 test('Orbit browses an authorized database page and only proposes a targeted field edit', async () => {
   const id = '0123456789abcdef01234567';
   const otherId = '0123456789abcdef01234568';
