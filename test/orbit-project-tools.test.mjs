@@ -35,14 +35,12 @@ test('Orbit registers only scoped Compute and database tools and forwards a temp
     if (url.endsWith('/start')) {
       return Response.json({ ...stoppedService, status: 'running' });
     }
-    return Response.json({ repository: 'owner/repo', branch: 'main', previews: [] });
+    throw new Error('Unexpected Orbit action');
   }, async client => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(tool => tool.name).sort(), [
       'nexode_project_component_start',
       'nexode_project_components',
-      'nexode_project_preview_start',
-      'nexode_project_preview_status',
       'nexode_workspace_database_browse',
       'nexode_workspace_database_propose_edit',
       'nexode_workspace_databases',
@@ -62,14 +60,10 @@ test('Orbit registers only scoped Compute and database tools and forwards a temp
     assert.deepEqual(JSON.parse(start.content[0].text), { ...stoppedService, status: 'running' });
 
     const previewStart = await invoke('nexode_project_preview_start');
-    const previewStatus = await invoke('nexode_project_preview_status');
-    assert.equal(previewStart.isError, undefined);
-    assert.equal(previewStatus.isError, undefined);
+    assert.equal(previewStart.isError, true);
     assert.deepEqual(calls.map(({ url, method }) => [new URL(url).pathname, method]), [
       ['/api-v1/orbit/v1/agent-project/context', 'GET'],
       [`/api-v1/orbit/v1/agent-project/components/${stoppedServiceId}/start`, 'POST'],
-      ['/api-v1/orbit/v1/agent-project/previews', 'POST'],
-      ['/api-v1/orbit/v1/agent-project/previews', 'GET'],
     ]);
     assert.ok(calls.every(call =>
       call.authorization === `Bearer ${testGrant}`
