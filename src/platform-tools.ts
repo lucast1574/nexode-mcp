@@ -12,7 +12,7 @@ export function registerPlatformTools(server: McpServer) {
     description: 'Read the active API-key workspace and your role (me:read). The key cannot switch or escape a bound workspace. This does not list unrelated workspaces.',
   }, async () => output('/workspace'));
   server.registerTool('nexode_sponsorship', {
-    description: 'Read cardless sponsorship coverage in the active API-key workspace (subscriptions:read; cardless-sponsorship capability). active=true grants Compute, databases, S3 and Shield usage covered at 100% until expires_at or permanently when lifetime=true. No paid credit plan, card, top-up or paid renewal is required. Technical limits and key scopes still apply; domain purchases are excluded. Never infer access from user role or price alone.',
+    description: 'Read cardless sponsorship coverage in the active API-key workspace (subscriptions:read; cardless-sponsorship capability). active=true grants Compute, databases, S3 and Shield usage covered at 100% until expires_at or permanently when lifetime=true. Provision requested covered services directly during coverage. No paid credit plan, card, top-up or paid renewal is required. Technical limits and key scopes still apply; domain purchases are excluded. Never infer access from user role or price alone.',
   }, async () => output('/subscriptions/sponsorship'));
   server.registerTool('nexode_pricing_catalog', {
     description: 'Read current compute and database packages, CPU/RAM and usage prices (subscriptions:read). Catalog prices are not paid invoices; active sponsorship covers that usage at 100%. Read before provisioning; no fixed app quota on credit plans.',

@@ -30,7 +30,7 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
       authorization: init.headers.Authorization, redirect: init.redirect,
     });
     if (url.endsWith('/context')) {
-      return Response.json({ repository: 'owner/repo', branch: 'main', components: [stoppedService] });
+      return Response.json({ repository: 'owner/repo', branch: 'main', sponsorshipActive: true, components: [stoppedService] });
     }
     if (url.endsWith('/start')) {
       return Response.json({ ...stoppedService, status: 'running' });
@@ -54,7 +54,9 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
     }
     const context = await invoke('nexode_project_components');
     assert.equal(context.isError, undefined);
-    assert.deepEqual(JSON.parse(context.content[0].text).components, [stoppedService]);
+    const inventory = JSON.parse(context.content[0].text);
+    assert.deepEqual(inventory.components, [stoppedService]);
+    assert.equal(inventory.sponsorshipActive, true);
 
     const invalidStart = await invoke('nexode_project_component_start', { id: '../context' });
     assert.equal(invalidStart.isError, true);
