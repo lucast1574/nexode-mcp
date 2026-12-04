@@ -42,6 +42,7 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
       'nexode_project_component_deploy',
       'nexode_project_component_start',
       'nexode_project_components',
+      'nexode_project_production_status',
       'nexode_project_source_files',
       'nexode_project_source_publish',
       'nexode_project_source_read',
@@ -148,7 +149,7 @@ test('Orbit reads an authorized source file and publishes a requested replacemen
     assert.equal(forbidden.isError, true);
     assert.equal(forbidden.content[0].text, 'Nexode returned HTTP 403. forbidden.');
 
-    const result = await invoke('nexode_project_source_publish', publication());
+    const result = await invoke('nexode_project_source_publish', { ...publication(), production: false });
     assert.deepEqual(JSON.parse(result.content[0].text), receipt);
     assert.equal((await invoke('nexode_project_source_propose_edit', { ...edit, path, message: publication().message })).isError, true);
 
@@ -222,9 +223,9 @@ test('Orbit publishes new files and replacements in one commit and validates bat
       assert.equal((await invoke(invalid)).isError, true);
     }
     assert.deepEqual(calls, []);
-    const result = await invoke(batch);
+    const result = await invoke({ ...batch, production: false });
     assert.deepEqual(JSON.parse(result.content[0].text), { ...receipt, files: batch.files.map(file => file.path) });
-    assert.equal((await invoke(limitBatch)).isError, undefined);
+    assert.equal((await invoke({ ...limitBatch, production: false })).isError, undefined);
     assert.deepEqual(calls, [batch, limitBatch]);
   });
 });
@@ -260,8 +261,7 @@ test('Orbit deploys the commit returned when publishing the initial static site'
     const deploy = args => client.callTool({ name: 'nexode_project_component_deploy', arguments: args });
     assert.equal((await deploy({ commit: 'main' })).isError, true);
     assert.equal((await deploy({ commit, branch: 'unrelated' })).isError, true);
-    const result = await deploy({ commit: published.commit });
-    assert.deepEqual(JSON.parse(result.content[0].text), deployment);
+    assert.deepEqual(JSON.parse(publication.content[1].text), deployment);
     assert.deepEqual(calls, [
       ['/api-v1/orbit/v1/agent-project/source/publish', publish],
       ['/api-v1/orbit/v1/agent-project/components/deploy', { commit }],
