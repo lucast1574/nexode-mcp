@@ -17,6 +17,10 @@ const externalDomain = z.object({
   status: z.enum(['pending_verification', 'active']),
   verification: z.object({ type: z.literal('TXT'), name: z.string(), value: z.string() }).nullable(),
 });
+const workspaceDomain = z.discriminatedUnion('source', [
+  externalDomain,
+  z.object({ source: z.literal('nexode'), domain: hostname, status: z.string(), dns_status: z.string().nullish() }),
+]);
 const computeRoutes = z.object({
   data: z.array(z.object({ host: z.string(), https: z.boolean().optional() })),
 });
@@ -35,10 +39,10 @@ async function readResource(path: string, scope: 'domains:read' | 'compute:read'
 }
 
 async function loadDomain(domainId: string, host: string) {
-  const domain = externalDomain.safeParse(await readResource(`/domains/${domainId}`, 'domains:read'));
-  if (!domain.success) throw new Error('Expected an active or pending external domain in this workspace.');
+  const domain = workspaceDomain.safeParse(await readResource(`/domains/${domainId}`, 'domains:read'));
+  if (!domain.success) throw new Error('Expected a domain in this workspace.');
   if (host !== domain.data.domain && !host.endsWith(`.${domain.data.domain}`)) {
-    throw new Error('The hostname must be the registered external domain or a subdomain of it.');
+    throw new Error('The hostname must be the registered domain or a subdomain of it.');
   }
   return domain.data;
 }
@@ -112,6 +116,7 @@ export function registerDomainTools(server: McpServer) {
     },
   }, async ({ domain_id, host, apex_type }) => {
     const domain = await loadDomain(domain_id, host);
+    if (domain.source !== 'external') throw new Error('External DNS instructions apply to domains purchased outside Nexode.');
     const apex = host === domain.domain;
     const flattened = apex && apex_type === 'CNAME_FLATTENED';
     return result({
@@ -129,14 +134,18 @@ export function registerDomainTools(server: McpServer) {
   });
 
   server.registerTool('nexode_domain_check_connection', {
-    description: 'Check an external domain after TXT ownership verification and HTTPS attachment to an owned Compute. Requires domains:read and compute:read. Checks public DNS and trusted HTTPS for the exact hostname without following redirects or returning resolved addresses. Use a public path expected to return 2xx or 3xx. State why DNS, ownership, Compute, or HTTPS is pending and report connected only when connected=true.',
+    description: 'Check a purchased or verified external domain after HTTPS attachment to an owned Compute. Purchased domains also report managed_dns_status. If public DNS fails while Nexode-managed DNS is pending, use the existing support ticket or get authorization to submit one; do not attempt record or delegation changes to repair it. Requires domains:read and compute:read. Checks public DNS and trusted HTTPS for the exact hostname without following redirects or returning resolved addresses. Use a public path expected to return 2xx or 3xx. State why DNS, ownership, Compute, or HTTPS is pending and report connected only when connected=true.',
     inputSchema: {
       domain_id: id, compute_id: id, host: hostname,
       path: z.string().max(2048).regex(/^\/(?!\/)[!-~]*$/).default('/'),
     },
   }, async ({ domain_id, compute_id, host, path }) => {
     const domain = await loadDomain(domain_id, host);
-    const base = { hostname: host, ownership: domain.status };
+    const base = {
+      hostname: host,
+      ownership: domain.status,
+      ...(domain.source === 'nexode' ? { managed_dns_status: domain.dns_status ?? null } : {}),
+    };
     if (domain.status !== 'active') {
       return result({ ...base, routing: 'not_checked', dns: 'not_checked', https: 'not_checked', connected: false });
     }

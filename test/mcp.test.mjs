@@ -333,10 +333,11 @@ test('external DNS instructions give exact hostname records and connection check
   const verification = { type: 'TXT', name: '_nexode-verify.example.com', value: 'nexode-verification=demo' };
   const requests = [];
   let status = 'pending_verification';
+  let source = 'external';
   await withMcp((req, res) => {
     requests.push(req.url);
     if (req.url === `/domains/${id}`) {
-      res.end(JSON.stringify({ domain: 'example.com', source: 'external', status, verification }));
+      res.end(JSON.stringify({ domain: 'example.com', source, status, verification, dns_status: 'pending' }));
     } else {
       res.end(JSON.stringify({ data: [{ host: 'other.example.com', https: true }, { host: 'www.example.com', https: false }] }));
     }
@@ -358,6 +359,12 @@ test('external DNS instructions give exact hostname records and connection check
     status = 'active';
     assert.equal(data(await check()).routing, 'https_route_missing');
     assert.equal(requests.at(-1), `/compute/${compute_id}/domains`);
+    source = 'nexode';
+    assert.equal((await client.callTool({ name: tool, arguments: args })).isError, true);
+    const purchased = data(await check());
+    assert.equal(purchased.managed_dns_status, 'pending');
+    assert.equal(purchased.routing, 'https_route_missing');
+    assert.equal(purchased.connected, false);
   });
 });
 

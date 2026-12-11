@@ -29,11 +29,11 @@ codex plugin marketplace add lucast1574/nexode-mcp
 codex plugin add nexode-mcp@nexode
 ```
 
-The API key must be available to the Codex process as `NEXODE_API_KEY`. Restart Codex after installation. To connect only the MCP server without the skill, run `codex mcp add nexode -- npx --yes --package=github:lucast1574/nexode-mcp#v0.1.41 nexode-mcp`.
+The API key must be available to the Codex process as `NEXODE_API_KEY`. Restart Codex after installation. To connect only the MCP server without the skill, run `codex mcp add nexode -- npx --yes --package=github:lucast1574/nexode-mcp#v0.1.42 nexode-mcp`.
 
 ### Other MCP clients
 
-Configure a stdio server with command `npx`, arguments `--yes --package=github:lucast1574/nexode-mcp#v0.1.41 nexode-mcp`, and environment variable `NEXODE_API_KEY`. The executable writes only MCP JSON-RPC to stdout.
+Configure a stdio server with command `npx`, arguments `--yes --package=github:lucast1574/nexode-mcp#v0.1.42 nexode-mcp`, and environment variable `NEXODE_API_KEY`. The executable writes only MCP JSON-RPC to stdout.
 
 ## What it can do
 
@@ -69,7 +69,7 @@ The companion platform is the monorepo `ronnaldrangel/nexode` (backend and front
 - Nexode web analytics has been removed, including its read/configure tools. Do not add its tracking script.
 - Existing bundles keep backend-defined entitlements. Support ticket submission requires explicit user instruction and an idempotent request_id. Checkout/top-ups return URLs for user payment; billing changes require owner and subscriptions:write. Password/session/admin operations stay outside this deployment API.
 
-Update pinned package references to `v0.1.41` and restart the MCP process after the release is available. In Auto mode, authorized routine deployment steps proceed with the access already granted. Public deployments include a [hybrid TLS check](skills/nexode-deploy/references/hybrid-tls.md) when the host has a compatible client.
+Update pinned package references to `v0.1.42` and restart the MCP process after the release is available. In Auto mode, authorized routine deployment steps proceed with the access already granted. Public deployments include a [hybrid TLS check](skills/nexode-deploy/references/hybrid-tls.md) when the host has a compatible client.
 
 ## Validation
 

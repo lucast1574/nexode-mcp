@@ -171,7 +171,7 @@ server.registerTool('nexode_database_delete', { description: 'Delete a database 
 server.registerTool('nexode_domain_check', { description: 'Check domain availability.', inputSchema: { domain: nonempty } }, async ({ domain }) => output(`/domains/check?domain=${encode(domain)}`));
 server.registerTool('nexode_domains', { description: 'List domains owned in Nexode.' }, async () => output('/domains'));
 server.registerTool('nexode_domain_register', {
-  description: 'Begin purchase of the exact domain requested by the user. Requires domains:write. Returns a Stripe checkout URL; the user completes payment. Reuse existing pending purchases instead of registering again. After payment Nexode automatically registers and configures apex/wildcard DNS. Poll nexode_domain_get until active and dns_status=ready, then attach the requested hostnames to the intended compute and verify HTTPS.',
+  description: 'Begin purchase of the exact domain requested by the user. Requires domains:write. Returns a Stripe checkout URL; the user completes payment. Reuse existing pending purchases instead of registering again. After payment Nexode automatically registers and configures apex/wildcard DNS. Poll nexode_domain_get until active and dns_status=ready, then attach each hostname to the intended Compute and use nexode_domain_check_connection to verify public DNS and HTTPS.',
   inputSchema: { domain: z.string().min(3).max(253) },
 }, async input => output('/domains/register', 'POST', input));
 server.registerTool('nexode_domain_dns', {
