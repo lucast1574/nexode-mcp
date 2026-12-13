@@ -49,6 +49,7 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
       'nexode_workspace_database_browse',
       'nexode_workspace_database_propose_edit',
       'nexode_workspace_databases',
+      'nexode_workspace_propose_resource',
     ]);
     async function invoke(name, args = {}) {
       return client.callTool({ name, arguments: args });
@@ -77,6 +78,19 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
       && call.redirect === 'error'
       && call.body === undefined));
   });
+});
+
+test('Orbit sends a resource proposal, never a provisioning request, from the agent tool', async () => {
+  const request = { kind: 'database', name: 'orders', engine: 'postgres' };
+  const calls = [];
+  await withOrbitClient(async (url, init) => {
+    calls.push({ path: new URL(url).pathname, method: init.method, body: JSON.parse(init.body) });
+    return Response.json({ state: 'pending', resource: request });
+  }, async client => {
+    const result = await client.callTool({ name: 'nexode_workspace_propose_resource', arguments: request });
+    assert.equal(JSON.parse(result.content[0].text).state, 'pending');
+  });
+  assert.deepEqual(calls, [{ path: '/api-v1/orbit/v1/agent-project/resources/proposals', method: 'POST', body: request }]);
 });
 
 test('Orbit finds authorized source files with an optional literal path filter', async () => {
