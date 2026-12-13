@@ -6,8 +6,8 @@ import { orbitProjectServer } from '../dist/orbit-project-tools.js';
 
 const testGrant = 'test.orbit.grant';
 
-async function withOrbitClient(request, verify) {
-  const server = orbitProjectServer(testGrant, request);
+async function withOrbitClient(request, verify, grant = testGrant) {
+  const server = orbitProjectServer(grant, request);
   const client = new Client({ name: 'orbit-test', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {
@@ -91,6 +91,24 @@ test('Orbit sends a resource proposal, never a provisioning request, from the ag
     assert.equal(JSON.parse(result.content[0].text).state, 'pending');
   });
   assert.deepEqual(calls, [{ path: '/api-v1/orbit/v1/agent-project/resources/proposals', method: 'POST', body: request }]);
+});
+
+test('the provisioning grant exposes direct creation instead of proposals', async () => {
+  const claims = Buffer.from(JSON.stringify({ canProvisionResources: true })).toString('base64url');
+  const grant = `test.${claims}.signature`;
+  const input = { kind: 'database', name: 'orders', engine: 'postgres' };
+  await withOrbitClient(async (url, init) => {
+    assert.equal(new URL(url).pathname, '/api-v1/orbit/v1/agent-project/resources');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.headers.Authorization, `Bearer ${grant}`);
+    assert.deepEqual(JSON.parse(init.body), input);
+    return Response.json({ kind: 'database', status: 'provisioning' });
+  }, async client => {
+    const { tools } = await client.listTools();
+    assert.ok(!tools.some(tool => tool.name === 'nexode_workspace_propose_resource'));
+    const result = await client.callTool({ name: 'nexode_workspace_create_resource', arguments: input });
+    assert.equal(JSON.parse(result.content[0].text).status, 'provisioning');
+  }, grant);
 });
 
 test('Orbit finds authorized source files with an optional literal path filter', async () => {
