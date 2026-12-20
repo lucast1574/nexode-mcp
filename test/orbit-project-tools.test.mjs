@@ -423,3 +423,23 @@ test('an executing Orbit agent can connect a database without passing credential
   }, grant);
   assert.deepEqual(calls, ['GET', 'POST']);
 });
+
+test('project owners can change custom environment variables without echoing the value', async () => {
+  const id = '000000000000000000000001';
+  const claims = Buffer.from(JSON.stringify({ kind: 'project', canProvisionResources: true })).toString('base64url');
+  const calls = [];
+  await withOrbitClient(async (url, init) => {
+    assert.equal(new URL(url).pathname, `/api-v1/orbit/v1/agent-project/components/${id}/environment`);
+    calls.push(init.method);
+    if (init.method === 'GET') return Response.json({ keys: ['FEATURE_ENABLED'] });
+    assert.deepEqual(JSON.parse(init.body), { action: 'edit', key: 'FEATURE_ENABLED', value: 'true' });
+    return Response.json({ key: 'FEATURE_ENABLED', action: 'edit', requiresRedeploy: true });
+  }, async client => {
+    assert.equal((await client.callTool({ name: 'nexode_project_environment_keys', arguments: { id } })).isError, undefined);
+    const result = await client.callTool({
+      name: 'nexode_project_environment_change', arguments: { id, action: 'edit', key: 'FEATURE_ENABLED', value: 'true' },
+    });
+    assert.deepEqual(JSON.parse(result.content[0].text), { key: 'FEATURE_ENABLED', action: 'edit', requiresRedeploy: true });
+  }, `test.${claims}.signature`);
+  assert.deepEqual(calls, ['GET', 'POST']);
+});

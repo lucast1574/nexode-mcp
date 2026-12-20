@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 const projectEndpoint = 'https://backend.nexode.app/api-v1/orbit/v1/agent-project';
 
-type ProjectPath = '/context' | `/components/${string}/start` | '/components/deploy'
+type ProjectPath = '/context' | `/components/${string}/start` | `/components/${string}/environment` | '/components/deploy'
   | '/databases' | `/databases/${string}/browser?${string}` | `/databases/${string}/browser/proposals`
   | `/databases/${string}/connection` | '/resources' | '/resources/proposals'
   | '/source/files' | `/source/files?${string}` | `/source?${string}` | '/source/publish';
@@ -62,18 +62,18 @@ const sourcePublication = z.strictObject({
   files: sourceFiles.describe('Files to change. Provide edits for an existing file or content for a new file.'),
 });
 
-function hasProvisioningCapability(grant: string): boolean {
+function grantCapabilities(grant: string) {
   // This is only tool discovery. Nexode verifies the signature, owner and workspace on every call.
   try {
     const claims = JSON.parse(Buffer.from(grant.split('.')[1], 'base64url').toString('utf8'));
-    return claims?.canProvisionResources === true;
+    return { provisioning: claims?.canProvisionResources === true, project: claims?.kind === 'project' };
   } catch {
-    return false;
+    return { provisioning: false, project: false };
   }
 }
 
 export function orbitProjectServer(grant: string, request: typeof fetch = fetch) {
-  const provisioning = hasProvisioningCapability(grant);
+  const { provisioning, project } = grantCapabilities(grant);
   const server = new McpServer(
     { name: 'nexode-orbit', version: '1.0.0' },
     {
@@ -230,6 +230,29 @@ export function orbitProjectServer(grant: string, request: typeof fetch = fetch)
     input: { ...target, operation: 'delete' },
     unavailable: 'Could not confirm the proposal. Check Orbit for a pending database deletion before retrying.',
   }));
+
+  if (project && provisioning) {
+    server.registerTool('nexode_project_environment_keys', {
+      description: 'List custom environment variable names for an authorized service in the current project. Values are private.',
+      inputSchema: { id: resourceId },
+      annotations: { readOnlyHint: true },
+    }, ({ id }) => call(`/components/${id}/environment`));
+
+    server.registerTool('nexode_project_environment_change', {
+      description: 'On explicit request add, edit, or delete one custom environment variable on a service from this project. List service IDs and variable names first. Omit value for delete. Do not repeat sensitive values. Redeploy separately to activate the change.',
+      inputSchema: {
+        id: resourceId,
+        action: z.enum(['add', 'edit', 'delete']),
+        key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+        value: z.string().max(8192).regex(/^[^\r\n\0]*$/).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    }, ({ id, ...input }) => call(`/components/${id}/environment`, {
+      method: 'POST',
+      input,
+      unavailable: 'Could not confirm the variable change. Check its name before retrying.',
+    }));
+  }
 
   if (provisioning) {
     server.registerTool('nexode_workspace_database_connection_targets', {
