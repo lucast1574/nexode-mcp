@@ -5,7 +5,7 @@ const projectEndpoint = 'https://backend.nexode.app/api-v1/orbit/v1/agent-projec
 
 type ProjectPath = '/context' | `/components/${string}/start` | '/components/deploy'
   | '/databases' | `/databases/${string}/browser?${string}` | `/databases/${string}/browser/proposals`
-  | '/resources' | '/resources/proposals'
+  | `/databases/${string}/connection` | '/resources' | '/resources/proposals'
   | '/source/files' | `/source/files?${string}` | `/source?${string}` | '/source/publish';
 type ProjectRequest = (
   { method?: 'GET'; input?: never } | { method: 'POST'; input?: object }
@@ -230,6 +230,28 @@ export function orbitProjectServer(grant: string, request: typeof fetch = fetch)
     input: { ...target, operation: 'delete' },
     unavailable: 'Could not confirm the proposal. Check Orbit for a pending database deletion before retrying.',
   }));
+
+  if (provisioning) {
+    server.registerTool('nexode_workspace_database_connection_targets', {
+      description: 'Find eligible server services and the default environment variable for connecting an existing Nexode database. Use the database ID returned by the workspace database list.',
+      inputSchema: { id: resourceId },
+      annotations: { readOnlyHint: true },
+    }, ({ id }) => call(`/databases/${id}/connection`, { unavailable: databaseUnavailable }));
+
+    server.registerTool('nexode_workspace_database_connect', {
+      description: 'When explicitly requested, configure a Nexode server service to use an existing Nexode database. Discover the target service and default variable first. Use the existing variable name expected by the application only when known. A variable already in use is preserved. The response has no credentials. The service must be redeployed separately before the change takes effect.',
+      inputSchema: {
+        id: resourceId,
+        serviceId: resourceId,
+        key: z.string().max(128).regex(/^[A-Za-z_][A-Za-z0-9_]*$/).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    }, ({ id, ...input }) => call(`/databases/${id}/connection`, {
+      method: 'POST',
+      input,
+      unavailable: 'Could not confirm the connection variable. Check the service environment in Orbit before retrying.',
+    }));
+  }
 
   server.registerTool(provisioning ? 'nexode_workspace_create_resource' : 'nexode_workspace_propose_resource', {
     description: [

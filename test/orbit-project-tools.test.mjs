@@ -397,3 +397,29 @@ test('Orbit browses an authorized database page and only proposes a targeted fie
     assert.ok(calls.every(call => call.authorization === `Bearer ${testGrant}`));
   });
 });
+
+test('an executing Orbit agent can connect a database without passing credentials', async () => {
+  const id = '000000000000000000000001';
+  const serviceId = '000000000000000000000002';
+  const key = 'DATABASE_URL';
+  const path = `/api-v1/orbit/v1/agent-project/databases/${id}/connection`;
+  const claims = Buffer.from(JSON.stringify({ canProvisionResources: true })).toString('base64url');
+  const grant = `test.${claims}.signature`;
+  const targets = { defaultKey: key, services: [{ id: serviceId, name: 'Backend', status: 'running' }] };
+  const receipt = { databaseId: id, serviceId, key, requiresRedeploy: true };
+  const calls = [];
+  await withOrbitClient(async (url, init) => {
+    assert.equal(new URL(url).pathname, path);
+    assert.equal(init.headers.Authorization, `Bearer ${grant}`);
+    calls.push(init.method);
+    if (init.method === 'GET') return Response.json(targets);
+    assert.deepEqual(JSON.parse(init.body), { serviceId, key });
+    return Response.json(receipt);
+  }, async client => {
+    const listed = await client.callTool({ name: 'nexode_workspace_database_connection_targets', arguments: { id } });
+    assert.deepEqual(JSON.parse(listed.content[0].text), targets);
+    const connected = await client.callTool({ name: 'nexode_workspace_database_connect', arguments: { id, serviceId, key } });
+    assert.deepEqual(JSON.parse(connected.content[0].text), receipt);
+  }, grant);
+  assert.deepEqual(calls, ['GET', 'POST']);
+});
