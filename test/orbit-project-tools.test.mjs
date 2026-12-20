@@ -47,6 +47,7 @@ test('Orbit registers only scoped tools and forwards a temporary grant', async (
       'nexode_project_source_publish',
       'nexode_project_source_read',
       'nexode_workspace_database_browse',
+      'nexode_workspace_database_propose_delete',
       'nexode_workspace_database_propose_edit',
       'nexode_workspace_databases',
       'nexode_workspace_propose_resource',
@@ -299,6 +300,23 @@ test('Orbit deploys the commit returned when publishing the initial static site'
       ['/api-v1/orbit/v1/agent-project/components/deploy', { commit }],
     ]);
   });
+});
+
+test('Orbit proposes one exact deletion without applying it', async () => {
+  const record = { id: 'a'.repeat(24), collection: 'customers', key: { id: 17 } };
+  const requests = [];
+  await withOrbitClient(async (url, options) => {
+    requests.push([new URL(url).pathname, options.method, JSON.parse(options.body)]);
+    return Response.json({ proposalId: 'b'.repeat(24), operation: 'delete' });
+  }, async (client) => {
+    const result = await client.callTool({ name: 'nexode_workspace_database_propose_delete', arguments: record });
+    assert.equal(result.isError, undefined);
+    assert.equal(JSON.parse(result.content[0].text).operation, 'delete');
+  });
+  assert.deepEqual(requests, [[
+    `/api-v1/orbit/v1/agent-project/databases/${record.id}/browser/proposals`,
+    'POST', { collection: record.collection, key: record.key, operation: 'delete' },
+  ]]);
 });
 
 test('Orbit browses an authorized database page and only proposes a targeted field edit', async () => {
