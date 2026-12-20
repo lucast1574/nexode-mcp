@@ -23,6 +23,10 @@ export function registerPlatformTools(server: McpServer) {
 
   server.registerTool('nexode_database_engines', { description: 'Read supported database engines and selectable versions (databases:read). Use the returned versions instead of guessing image tags.' }, async () => output('/databases/engines'));
   server.registerTool('nexode_database_get', { description: 'Read one workspace database, its engine version, package and status. Stored credentials are omitted.', inputSchema: { id } }, async ({ id }) => output(`/databases/${id}`));
+  server.registerTool('nexode_database_register_postgres', {
+    description: 'Register an existing PostgreSQL from the owner’s Dokploy project in the authorized Nexode workspace. Requires platform superuser, workspace owner and databases:write. Adds catalog metadata only; preserves PostgreSQL data, credentials and connection settings.',
+    inputSchema: { postgres_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/) },
+  }, async (body) => output('/databases/register-postgres', 'POST', body));
   server.registerTool('nexode_database_metrics', {
     description: 'Read real database size and connections sampled every five minutes (databases:read). Empty data means no samples yet; never invent measurements.',
     inputSchema: { id, hours: z.union([z.literal(1), z.literal(12), z.literal(24), z.literal(72), z.literal(168), z.literal(336)]).default(24) },
