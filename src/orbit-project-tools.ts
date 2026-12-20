@@ -4,6 +4,7 @@ import { z } from 'zod';
 const projectEndpoint = 'https://backend.nexode.app/api-v1/orbit/v1/agent-project';
 
 type ProjectPath = '/context' | `/components/${string}/start` | `/components/${string}/environment` | '/components/deploy'
+  | '/domains' | `/domains/${string}`
   | '/databases' | `/databases/${string}/browser?${string}` | `/databases/${string}/browser/proposals`
   | `/databases/${string}/connection` | '/resources' | '/resources/proposals'
   | '/source/files' | `/source/files?${string}` | `/source?${string}` | '/source/publish';
@@ -12,6 +13,7 @@ type ProjectRequest = (
 ) & { unavailable?: string };
 
 const resourceId = z.string().regex(/^[a-f0-9]{24}$/, 'Expected a Nexode resource ID');
+const domainHost = z.string().max(253).regex(/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i);
 const databaseName = z.string().min(1).max(250);
 const databaseUnavailable = 'Could not read the database information. Retry the query.';
 const recordKey = z.record(databaseName, z.union([z.string(), z.number().int().safe(), z.boolean()]))
@@ -231,7 +233,36 @@ export function orbitProjectServer(grant: string, request: typeof fetch = fetch)
     unavailable: 'Could not confirm the proposal. Check Orbit for a pending database deletion before retrying.',
   }));
 
+  if (project) {
+    server.registerTool('nexode_project_domains', {
+      description: 'List domains already attached to each public service in this Orbit project and whether the workspace has a Cloudflare connection. This does not verify public DNS or TLS.',
+      annotations: { readOnlyHint: true },
+    }, () => call('/domains'));
+
+    server.registerTool('nexode_project_domain_check', {
+      description: 'Check public DNS for a hostname already attached to a service in this project. Use its exact service ID and hostname from nexode_project_domains.',
+      inputSchema: { id: resourceId, host: domainHost },
+      annotations: { readOnlyHint: true },
+    }, ({ id, host }) => call(`/domains/${id}?${new URLSearchParams({ host })}`));
+  }
+
   if (project && provisioning) {
+    server.registerTool('nexode_project_cloudflare_zones', {
+      description: 'When the workspace owner asks to use or see Cloudflare domains, list the authorized zones by page. Only active zones can be used for publishing. No credentials are returned.',
+      inputSchema: { page: z.number().int().positive().default(1) },
+      annotations: { readOnlyHint: true },
+    }, ({ page }) => call(`/domains/cloudflare?page=${page}`));
+
+    server.registerTool('nexode_project_domain_change', {
+      description: 'On explicit request, attach a Cloudflare or Nexode-managed hostname to the selected public service with HTTPS, or detach an existing custom route. Choose the service from nexode_project_domains and ask if ambiguous. A conflicting DNS record is preserved. If DNS is pending, tell the user and retry only after propagation. Detach keeps the DNS record at its provider. If Cloudflare access is missing, direct the owner to Project > Domains > Cloudflare; never request a token in chat.',
+      inputSchema: { id: resourceId, host: domainHost, action: z.enum(['attach', 'detach']) },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    }, ({ id, ...input }) => call(`/domains/${id}`, {
+      method: 'POST',
+      input,
+      unavailable: 'Could not confirm the domain change. Refresh the project domain list before retrying.',
+    }));
+
     server.registerTool('nexode_project_environment_keys', {
       description: 'List custom environment variable names for an authorized service in the current project. Values are private.',
       inputSchema: { id: resourceId },

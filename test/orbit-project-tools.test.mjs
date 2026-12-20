@@ -443,3 +443,37 @@ test('project owners can change custom environment variables without echoing the
   }, `test.${claims}.signature`);
   assert.deepEqual(calls, ['GET', 'POST']);
 });
+
+test('Orbit exposes project domains and limits Cloudflare actions to provisioning grants', async () => {
+  const id = '000000000000000000000001';
+  const host = 'app.example.com';
+  const base = '/api-v1/orbit/v1/agent-project/domains';
+  for (const canProvisionResources of [false, true]) {
+    const claims = Buffer.from(JSON.stringify({ kind: 'project', canProvisionResources })).toString('base64url');
+    await withOrbitClient(async (url, init) => {
+      const target = new URL(url);
+      if (target.pathname === base) return Response.json({ services: [{ id, domains: [{ host }] }] });
+      if (target.pathname === base + '/cloudflare') return Response.json({ zones: [{ name: 'example.com', active: true }] });
+      assert.equal(target.pathname, base + '/' + id);
+      if (init.method === 'GET') {
+        assert.equal(target.searchParams.get('host'), host);
+        return Response.json({ host, ready: true });
+      }
+      assert.deepEqual(JSON.parse(init.body), { host, action: 'attach' });
+      return Response.json({ host, status: 'dns_pending' });
+    }, async client => {
+      const { tools } = await client.listTools();
+      const names = tools.map(tool => tool.name);
+      assert.ok(names.includes('nexode_project_domains'));
+      assert.equal(names.includes('nexode_project_domain_change'), canProvisionResources);
+      assert.equal(names.includes('nexode_project_cloudflare_zones'), canProvisionResources);
+      const checked = await client.callTool({ name: 'nexode_project_domain_check', arguments: { id, host } });
+      assert.equal(JSON.parse(checked.content[0].text).ready, true);
+      if (!canProvisionResources) return;
+      const changed = await client.callTool({
+        name: 'nexode_project_domain_change', arguments: { id, host, action: 'attach' },
+      });
+      assert.equal(JSON.parse(changed.content[0].text).status, 'dns_pending');
+    }, `test.${claims}.signature`);
+  }
+});
