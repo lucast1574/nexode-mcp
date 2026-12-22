@@ -29,11 +29,11 @@ codex plugin marketplace add lucast1574/nexode-mcp
 codex plugin add nexode-mcp@nexode
 ```
 
-The API key must be available to the Codex process as `NEXODE_API_KEY`. Restart Codex after installation. To connect only the MCP server without the skill, run `codex mcp add nexode -- npx --yes --package=github:lucast1574/nexode-mcp#v0.1.42 nexode-mcp`.
+The API key must be available to the Codex process as `NEXODE_API_KEY`. Restart Codex after installation. To connect only the MCP server without the skill, run `codex mcp add nexode -- npx --yes --package=github:lucast1574/nexode-mcp#v0.1.43 nexode-mcp`.
 
 ### Other MCP clients
 
-Configure a stdio server with command `npx`, arguments `--yes --package=github:lucast1574/nexode-mcp#v0.1.42 nexode-mcp`, and environment variable `NEXODE_API_KEY`. The executable writes only MCP JSON-RPC to stdout.
+Configure a stdio server with command `npx`, arguments `--yes --package=github:lucast1574/nexode-mcp#v0.1.43 nexode-mcp`, and environment variable `NEXODE_API_KEY`. The executable writes only MCP JSON-RPC to stdout.
 
 ## What it can do
 
@@ -55,6 +55,14 @@ Nexode provisions from a pushed Git repository. Preparation happens before compu
 
 With a valid Nexode API key and user authorization to connect their local GitHub, call `nexode_github_connect_local`. It reads `gh auth token --hostname github.com` internally, validates the credential with GitHub through Nexode and connects it to the API-key owner. No Nexode browser login or token argument is required. It refuses to overwrite a different connected GitHub account. If gh is missing or unauthenticated, run `gh auth login` on that PC; a Git SSH key alone cannot authorize GitHub API access. The credential is transmitted only to the official Nexode HTTPS API and is never included in MCP responses.
 
+Without an API key, for example with the remote OAuth server at `https://backend.nexode.app/mcp`, run the same connection from a terminal:
+
+```bash
+npx --yes --package=github:lucast1574/nexode-mcp#v0.1.43 nexode-mcp github
+```
+
+It reads the gh credential on this PC, opens the browser once to approve Nexode (OAuth with PKCE and a loopback redirect, access limited to `me:read`, `compute:read` and `compute:write`), sends the credential straight to the official Nexode API and revokes that Nexode access when it finishes. Nothing passes through the chat. With `NEXODE_API_KEY` set it uses the key instead of the browser.
+
 For custom domains, configure apex and wildcard DNS when requested using the actual Nexode routing target, preserving mail/TXT and explicit host records. A wildcard DNS record does not attach hostnames to computes or issue wildcard TLS certificates. Each requested hostname still needs routing and HTTPS verification.
 
 Domains bought through Nexode: use `nexode_domain_register` only for a purchase explicitly requested by the user, return its Stripe checkout URL, and inspect `nexode_domain_get` until `status=active` and `dns_status=ready`. Nexode configures apex and wildcard DNS automatically. Use `nexode_domain_dns` to inspect records, then attach each requested hostname to its intended compute and verify public HTTPS.
@@ -69,7 +77,7 @@ The companion platform is the monorepo `ronnaldrangel/nexode` (backend and front
 - Nexode web analytics has been removed, including its read/configure tools. Do not add its tracking script.
 - Existing bundles keep backend-defined entitlements. Support ticket submission requires explicit user instruction and an idempotent request_id. Checkout/top-ups return URLs for user payment; billing changes require owner and subscriptions:write. Password/session/admin operations stay outside this deployment API.
 
-Update pinned package references to `v0.1.42` and restart the MCP process after the release is available. In Auto mode, authorized routine deployment steps proceed with the access already granted. Public deployments include a [hybrid TLS check](skills/nexode-deploy/references/hybrid-tls.md) when the host has a compatible client.
+Update pinned package references to `v0.1.43` and restart the MCP process after the release is available. In Auto mode, authorized routine deployment steps proceed with the access already granted. Public deployments include a [hybrid TLS check](skills/nexode-deploy/references/hybrid-tls.md) when the host has a compatible client.
 
 ## Validation
 

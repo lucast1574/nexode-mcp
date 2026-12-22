@@ -5,7 +5,7 @@ description: Prepare, deploy and operate applications, databases, domains, stora
 
 # Nexode deployment and operations
 
-Authenticate only with NEXODE_API_KEY in the MCP process environment. Call nexode_me; a working key needs no Nexode dashboard login, Google sign-in, password, browser cookies, SSH or Dokploy credentials. Name a missing scope precisely; configure replacement credentials outside chat and restart the client. Git provider access is separate. Reuse existing connections; nexode_github_connect_local reads the existing gh credential internally only when the user authorizes connecting that account. Never request tokens in chat.
+Authenticate only with NEXODE_API_KEY in the MCP process environment. Call nexode_me; a working key needs no Nexode dashboard login, Google sign-in, password, browser cookies, SSH or Dokploy credentials. Name a missing scope precisely; configure replacement credentials outside chat and restart the client. Git provider access is separate. Reuse existing connections; nexode_github_connect_local reads the existing gh credential internally only when the user authorizes connecting that account. With the remote OAuth MCP (no NEXODE_API_KEY, no nexode_github_connect_local tool), connect a missing GitHub by running `npx --yes --package=github:lucast1574/nexode-mcp#v0.1.43 nexode-mcp github` in the terminal once the user authorizes it: it reads gh locally, asks for one browser approval in Nexode and sends the credential straight to Nexode. Never request tokens in chat.
 
 ## Current platform contract
 
